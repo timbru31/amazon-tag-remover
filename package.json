@@ -39,7 +39,7 @@
     "commit-and-tag-version": "^13.5.0",
     "husky": "^9.1.7",
     "jsdom": "^31.0.1",
-    "lint-staged": "^17.6.2",
+    "lint-staged": "^17.6.3",
     "oxfmt": "^0.80.0",
     "oxlint": "^1.95.0",
     "postcss-html": "^2.0.1",
