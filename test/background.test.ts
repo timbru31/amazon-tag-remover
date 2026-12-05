@@ -6,6 +6,7 @@ const background = await import("../src/js/background.js");
 const region = await import("../src/js/region-redirect.js");
 
 const sync = browserMock.storage.sync!;
+const session = browserMock.storage.session!;
 
 function flushPromises(times = 10): Promise<void> {
   return new Promise((resolve) => {
@@ -312,6 +313,7 @@ describe("background event listeners", () => {
     browserMock.declarativeNetRequest.getDynamicRules.mockReset().mockResolvedValue([]);
     browserMock.declarativeNetRequest.updateDynamicRules.mockReset().mockResolvedValue(undefined);
     browserMock.notifications?.create.mockReset().mockResolvedValue("amazonTagRemoverNotification");
+    delete sync.data.disableNotifications;
     delete sync.data.allowedTags;
     delete sync.data.aggressiveMode;
     delete sync.data.replacementTag;
@@ -319,23 +321,48 @@ describe("background event listeners", () => {
   });
 
   describe("webNavigation.onBeforeNavigate", () => {
-    it("stores the removed tags for the tab", async () => {
+    it("stores the removed tags only in session storage", async () => {
       browserMock.webNavigation.onBeforeNavigate.emit({ tabId: 7, url: "https://www.amazon.de/dp/B001?tag=aff1" });
       await flushPromises();
-      expect(sync.data["removedTags-7"]).toEqual(["aff1"]);
+      expect(session.data["removedTags-7"]).toEqual(["aff1"]);
+      expect(sync.data).not.toHaveProperty("removedTags-7");
+      expect(browserMock.storage.local.data).not.toHaveProperty("removedTags-7");
+    });
+
+    it("writes no notification state when notifications are disabled, even in aggressive mode", async () => {
+      sync.data.disableNotifications = true;
+      sync.data.aggressiveMode = true;
+      const writeSession = vi.spyOn(session, "set");
+      const writeSync = vi.spyOn(sync, "set");
+      browserMock.webNavigation.onBeforeNavigate.emit({ tabId: 31, url: "https://www.amazon.de/dp/B001?tag=aff1&ie=UTF8" });
+      await flushPromises();
+      expect(writeSession).not.toHaveBeenCalled();
+      expect(writeSync).not.toHaveBeenCalled();
+      writeSession.mockRestore();
+      writeSync.mockRestore();
+    });
+
+    it("drops pending session data when a tab closes before navigation completes", async () => {
+      browserMock.webNavigation.onBeforeNavigate.emit({ tabId: 32, url: "https://www.amazon.de/dp/B001?tag=aff1" });
+      await flushPromises();
+      expect(session.data["removedTags-32"]).toEqual(["aff1"]);
+      browserMock.tabs.onRemoved.emit(32);
+      await flushPromises();
+      expect(session.data).not.toHaveProperty("removedTags-32");
+      expect(sync.data).not.toHaveProperty("removedTags-32");
     });
 
     it("dedupes tags repeated across tag and ascsubtag parameters", async () => {
       browserMock.webNavigation.onBeforeNavigate.emit({ tabId: 8, url: "https://www.amazon.de/dp/B001?tag=a&tag=b&ascsubtag=a" });
       await flushPromises();
-      expect(sync.data["removedTags-8"]).toEqual(["a", "b"]);
+      expect(session.data["removedTags-8"]).toEqual(["a", "b"]);
     });
 
     it("clears a stale removedTags entry when the URL has no tags", async () => {
-      sync.data["removedTags-9"] = ["stale"];
+      session.data["removedTags-9"] = ["stale"];
       browserMock.webNavigation.onBeforeNavigate.emit({ tabId: 9, url: "https://www.amazon.de/dp/B001" });
       await flushPromises();
-      expect(sync.data["removedTags-9"]).toBeUndefined();
+      expect(session.data["removedTags-9"]).toBeUndefined();
     });
 
     it("logs invalid URLs instead of throwing", async () => {
@@ -348,7 +375,7 @@ describe("background event listeners", () => {
         "Error storing removed tags:",
         expect.objectContaining({ name: "TypeError", message: "Invalid URL" }),
       );
-      expect(sync.data["removedTags-10"]).toBeUndefined();
+      expect(session.data["removedTags-10"]).toBeUndefined();
       consoleError.mockRestore();
     });
 
@@ -358,8 +385,8 @@ describe("background event listeners", () => {
       browserMock.webNavigation.onBeforeNavigate.emit({ tabId: 30, url: "https://www.amazon.de/dp/B001?tag=mytag-21&ie=UTF8" });
       await flushPromises();
       // The allow rule leaves the URL untouched, so aggressive cleaning is skipped
-      expect(sync.data["aggressiveRemoved-30"]).toBeUndefined();
-      expect(sync.data["removedTags-30"]).toEqual(["mytag-21"]);
+      expect(session.data["aggressiveRemoved-30"]).toBeUndefined();
+      expect(session.data["removedTags-30"]).toEqual(["mytag-21"]);
     });
 
     describe("aggressive mode", () => {
@@ -373,29 +400,29 @@ describe("background event listeners", () => {
           url: "https://www.amazon.de/dp/B001/ref=as_li_ss_tl?tag=aff1&linkCode=sl1&ie=UTF8",
         });
         await flushPromises();
-        expect(sync.data["aggressiveRemoved-20"]).toEqual(["tag", "linkCode", "ie", "ref"]);
+        expect(session.data["aggressiveRemoved-20"]).toEqual(["tag", "linkCode", "ie", "ref"]);
         // The regular tag notification is subsumed by the aggressive one
-        expect(sync.data["removedTags-20"]).toBeUndefined();
+        expect(session.data["removedTags-20"]).toBeUndefined();
       });
 
       it("stores only query parameter names when there is no ref segment", async () => {
         browserMock.webNavigation.onBeforeNavigate.emit({ tabId: 21, url: "https://www.amazon.de/s?k=books" });
         await flushPromises();
-        expect(sync.data["aggressiveRemoved-21"]).toEqual(["k"]);
+        expect(session.data["aggressiveRemoved-21"]).toEqual(["k"]);
       });
 
       it("clears stale entries when the URL has nothing to clean", async () => {
-        sync.data["aggressiveRemoved-22"] = ["tag"];
+        session.data["aggressiveRemoved-22"] = ["tag"];
         browserMock.webNavigation.onBeforeNavigate.emit({ tabId: 22, url: "https://www.amazon.de/dp/B001" });
         await flushPromises();
-        expect(sync.data["aggressiveRemoved-22"]).toBeUndefined();
+        expect(session.data["aggressiveRemoved-22"]).toBeUndefined();
       });
 
       it("does not store anything when an allowed tag is present", async () => {
         sync.data.allowedTags = ["aff1"];
         browserMock.webNavigation.onBeforeNavigate.emit({ tabId: 23, url: "https://www.amazon.de/dp/B001?tag=aff1" });
         await flushPromises();
-        expect(sync.data["aggressiveRemoved-23"]).toBeUndefined();
+        expect(session.data["aggressiveRemoved-23"]).toBeUndefined();
       });
 
       it("does not claim aggressive cleaning when the regional redirect wins", async () => {
@@ -408,8 +435,8 @@ describe("background event listeners", () => {
           url: "https://www.amazon.de/dp/B001/ref=as_li_ss_tl?tag=aff1&linkCode=sl1&ie=UTF8",
         });
         await flushPromises();
-        expect(sync.data["aggressiveRemoved-26"]).toBeUndefined();
-        expect(sync.data["removedTags-26"]).toEqual(["aff1"]);
+        expect(session.data["aggressiveRemoved-26"]).toBeUndefined();
+        expect(session.data["removedTags-26"]).toEqual(["aff1"]);
       });
 
       it("stores aggressive items for a URL already on the target region", async () => {
@@ -419,8 +446,8 @@ describe("background event listeners", () => {
           url: "https://www.amazon.de/dp/B001/ref=as_li_ss_tl?tag=aff1&linkCode=sl1",
         });
         await flushPromises();
-        expect(sync.data["aggressiveRemoved-27"]).toEqual(["tag", "linkCode", "ref"]);
-        expect(sync.data["removedTags-27"]).toBeUndefined();
+        expect(session.data["aggressiveRemoved-27"]).toEqual(["tag", "linkCode", "ref"]);
+        expect(session.data["removedTags-27"]).toBeUndefined();
       });
 
       it("falls back to the regular tag notification on the cart add endpoint", async () => {
@@ -429,17 +456,17 @@ describe("background event listeners", () => {
           url: "https://www.amazon.de/gp/aws/cart/add.html?ASIN.1=B001&Quantity.1=1&tag=aff1",
         });
         await flushPromises();
-        expect(sync.data["aggressiveRemoved-25"]).toBeUndefined();
-        expect(sync.data["removedTags-25"]).toEqual(["aff1"]);
+        expect(session.data["aggressiveRemoved-25"]).toBeUndefined();
+        expect(session.data["removedTags-25"]).toEqual(["aff1"]);
       });
 
       it("clears the aggressive entry when aggressive mode is turned off", async () => {
         sync.data.aggressiveMode = false;
-        sync.data["aggressiveRemoved-24"] = ["tag"];
+        session.data["aggressiveRemoved-24"] = ["tag"];
         browserMock.webNavigation.onBeforeNavigate.emit({ tabId: 24, url: "https://www.amazon.de/dp/B001?tag=aff1" });
         await flushPromises();
-        expect(sync.data["aggressiveRemoved-24"]).toBeUndefined();
-        expect(sync.data["removedTags-24"]).toEqual(["aff1"]);
+        expect(session.data["aggressiveRemoved-24"]).toBeUndefined();
+        expect(session.data["removedTags-24"]).toEqual(["aff1"]);
       });
     });
   });
@@ -447,7 +474,7 @@ describe("background event listeners", () => {
   describe("webNavigation.onCompleted", () => {
     it("shows a notification listing the removed tags and cleans up storage", async () => {
       sync.data.disableNotifications = false;
-      sync.data["removedTags-5"] = ["aff1", "aff2"];
+      session.data["removedTags-5"] = ["aff1", "aff2"];
       browserMock.webNavigation.onCompleted.emit({ tabId: 5 });
       await flushPromises();
       expect(browserMock.notifications?.create).toHaveBeenCalledTimes(1);
@@ -458,36 +485,36 @@ describe("background event listeners", () => {
           message: "The following tracking tags have been removed: aff1, aff2",
         }),
       );
-      expect(sync.data["removedTags-5"]).toBeUndefined();
+      expect(session.data["removedTags-5"]).toBeUndefined();
     });
 
     it("does not notify when notifications are disabled", async () => {
       sync.data.disableNotifications = true;
-      sync.data["removedTags-6"] = ["aff1"];
+      session.data["removedTags-6"] = ["aff1"];
       browserMock.webNavigation.onCompleted.emit({ tabId: 6 });
       await flushPromises();
       expect(browserMock.notifications?.create).not.toHaveBeenCalled();
-      expect(sync.data["removedTags-6"]).toBeUndefined();
+      expect(session.data["removedTags-6"]).toBeUndefined();
     });
 
     it("does not notify for allowed tags", async () => {
       sync.data.disableNotifications = false;
       sync.data.allowedTags = ["aff1"];
-      sync.data["removedTags-11"] = ["aff1"];
+      session.data["removedTags-11"] = ["aff1"];
       browserMock.webNavigation.onCompleted.emit({ tabId: 11 });
       await flushPromises();
       expect(browserMock.notifications?.create).not.toHaveBeenCalled();
-      expect(sync.data["removedTags-11"]).toBeUndefined();
+      expect(session.data["removedTags-11"]).toBeUndefined();
     });
 
     it("does not notify for the replacement tag", async () => {
       sync.data.disableNotifications = false;
       sync.data.replacementTag = "mytag-21";
-      sync.data["removedTags-15"] = ["mytag-21"];
+      session.data["removedTags-15"] = ["mytag-21"];
       browserMock.webNavigation.onCompleted.emit({ tabId: 15 });
       await flushPromises();
       expect(browserMock.notifications?.create).not.toHaveBeenCalled();
-      expect(sync.data["removedTags-15"]).toBeUndefined();
+      expect(session.data["removedTags-15"]).toBeUndefined();
     });
 
     it("does nothing when no tags were removed in the tab", async () => {
@@ -498,7 +525,7 @@ describe("background event listeners", () => {
 
     it("shows the aggressive notification and cleans up both keys", async () => {
       sync.data.disableNotifications = false;
-      sync.data["aggressiveRemoved-13"] = ["tag", "linkCode", "ref"];
+      session.data["aggressiveRemoved-13"] = ["tag", "linkCode", "ref"];
       browserMock.webNavigation.onCompleted.emit({ tabId: 13 });
       await flushPromises();
       expect(browserMock.notifications?.create).toHaveBeenCalledTimes(1);
@@ -509,17 +536,33 @@ describe("background event listeners", () => {
           message: "The following tracking information has been removed (aggressive mode): tag, linkCode, ref",
         }),
       );
-      expect(sync.data["aggressiveRemoved-13"]).toBeUndefined();
+      expect(session.data["aggressiveRemoved-13"]).toBeUndefined();
     });
 
     it("does not show the aggressive notification when notifications are disabled", async () => {
       sync.data.disableNotifications = true;
-      sync.data["aggressiveRemoved-14"] = ["tag"];
+      session.data["aggressiveRemoved-14"] = ["tag"];
       browserMock.webNavigation.onCompleted.emit({ tabId: 14 });
       await flushPromises();
       expect(browserMock.notifications?.create).not.toHaveBeenCalled();
-      expect(sync.data["aggressiveRemoved-14"]).toBeUndefined();
+      expect(session.data["aggressiveRemoved-14"]).toBeUndefined();
     });
+  });
+
+  it("removes only old notification keys from both settings stores on update", async () => {
+    const local = browserMock.storage.local;
+    Object.assign(local.data, { "removedTags-71": ["old-local"], aggressiveMode: false });
+    Object.assign(sync.data, {
+      "removedTags-72": ["old-sync"],
+      "aggressiveRemoved-73": ["tag"],
+      allowedTags: ["keep"],
+      disableNotifications: true,
+    });
+    browserMock.runtime.onInstalled.emit({ reason: "update" });
+    await flushPromises();
+    expect(local.data).toEqual({ aggressiveMode: false });
+    expect(sync.data).toEqual({ allowedTags: ["keep"], disableNotifications: true });
+    expect(browserMock.declarativeNetRequest.updateDynamicRules).toHaveBeenCalled();
   });
 
   describe("storage.onChanged", () => {

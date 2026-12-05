@@ -3,7 +3,6 @@ import { installBrowserMock } from "./browser-mock.js";
 
 const browserMock = installBrowserMock({
   notifications: false,
-  initial: { "removedTags-3": ["aff2"] },
 });
 await import("../src/js/background.js");
 
@@ -22,11 +21,13 @@ function flushPromises(times = 10): Promise<void> {
 }
 
 describe("background without notifications support", () => {
-  it("still cleans up removed tags but never creates a notification", async () => {
+  it("does not store navigation data or create a notification", async () => {
+    browserMock.webNavigation.onBeforeNavigate.emit({ tabId: 3, url: "https://www.amazon.de/dp/B001?tag=aff2" });
     browserMock.webNavigation.onCompleted.emit({ tabId: 3 });
     await flushPromises();
     expect(browserMock.notifications).toBeUndefined();
     expect(sync.data["removedTags-3"]).toBeUndefined();
+    expect(browserMock.storage.session!.data).toEqual({});
   });
 
   it("initializes default options on install and updates the rules", async () => {
