@@ -160,6 +160,12 @@ const notificationStorage = browser.storage.session ?? {
   },
 };
 
+interface PendingNotification {
+  write?: Promise<void>;
+}
+
+const pendingNotificationsByTab = new Map<number, Set<PendingNotification>>();
+
 function notificationKeys(tabId: number): readonly [string, string] {
   return [`removedTags-${tabId}`, `aggressiveRemoved-${tabId}`] as const;
 }
@@ -180,9 +186,13 @@ async function clearLegacyNotificationData(): Promise<void> {
 }
 
 browser.webNavigation.onBeforeNavigate.addListener(async (details) => {
+  if (!browser.notifications) return;
+  const { tabId, url } = details;
+  const pendingForTab = pendingNotificationsByTab.get(tabId) ?? new Set<PendingNotification>();
+  const pending: PendingNotification = {};
+  pendingForTab.add(pending);
+  pendingNotificationsByTab.set(tabId, pendingForTab);
   try {
-    const { tabId, url } = details;
-    if (!browser.notifications) return;
     const [removedTagsKey, aggressiveRemovedKey] = notificationKeys(tabId);
     const { aggressiveMode, allowedTags, replacementTag, redirectRegion, disableNotifications } = await storage.get([
       "aggressiveMode",
@@ -191,6 +201,9 @@ browser.webNavigation.onBeforeNavigate.addListener(async (details) => {
       "redirectRegion",
       "disableNotifications",
     ]);
+    // Closing a tab invalidates any navigation still waiting for preferences.
+    if (pendingNotificationsByTab.get(tabId) !== pendingForTab) return;
+
     if (disableNotifications) {
       await notificationStorage.remove([removedTagsKey, aggressiveRemovedKey]);
       return;
@@ -231,7 +244,8 @@ browser.webNavigation.onBeforeNavigate.addListener(async (details) => {
         removedItems.push("ref");
       }
       if (removedItems.length > 0) {
-        await notificationStorage.set({ [aggressiveRemovedKey]: removedItems });
+        pending.write = notificationStorage.set({ [aggressiveRemovedKey]: removedItems });
+        await pending.write;
       } else {
         // Clear any stale value left over from a previous navigation in this tab
         await notificationStorage.remove(aggressiveRemovedKey);
@@ -241,7 +255,8 @@ browser.webNavigation.onBeforeNavigate.addListener(async (details) => {
       await notificationStorage.remove(removedTagsKey);
     } else {
       if (removedTags.length > 0) {
-        await notificationStorage.set({ [removedTagsKey]: removedTags });
+        pending.write = notificationStorage.set({ [removedTagsKey]: removedTags });
+        await pending.write;
       } else {
         // Clear any stale value left over from a previous navigation in this tab
         await notificationStorage.remove(removedTagsKey);
@@ -250,6 +265,11 @@ browser.webNavigation.onBeforeNavigate.addListener(async (details) => {
     }
   } catch (error) {
     console.error("Error storing removed tags:", error);
+  } finally {
+    pendingForTab.delete(pending);
+    if (pendingForTab.size === 0 && pendingNotificationsByTab.get(tabId) === pendingForTab) {
+      pendingNotificationsByTab.delete(tabId);
+    }
   }
 }, amazonUrlFilter);
 
@@ -301,7 +321,11 @@ browser.webNavigation.onCompleted.addListener(async (details) => {
 }, amazonUrlFilter);
 
 browser.tabs.onRemoved.addListener(async (tabId) => {
+  const pendingForTab = pendingNotificationsByTab.get(tabId);
+  pendingNotificationsByTab.delete(tabId);
   try {
+    // Let writes already sent to storage settle before the final removal.
+    if (pendingForTab) await Promise.allSettled([...pendingForTab].map(({ write }) => write));
     await notificationStorage.remove([...notificationKeys(tabId)]);
   } catch (error) {
     console.error("Error clearing tab notification data:", error);

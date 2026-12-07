@@ -352,6 +352,58 @@ describe("background event listeners", () => {
       expect(sync.data).not.toHaveProperty("removedTags-32");
     });
 
+    it.each([false, true])("does not recreate session data after close while reading settings (aggressive: %s)", async (aggressiveMode) => {
+      const flags = Promise.withResolvers<Record<string, unknown>>();
+      const readSettings = vi.spyOn(sync, "get").mockReturnValueOnce(flags.promise);
+      const writeSession = vi.spyOn(session, "set");
+      const tabId = 33;
+      session.data["removedTags-33"] = ["stale"];
+      session.data["aggressiveRemoved-33"] = ["stale"];
+      try {
+        const navigation = browserMock.webNavigation.onBeforeNavigate.emit({
+          tabId,
+          url: "https://www.amazon.de/dp/B001?tag=aff1&ie=UTF8",
+        });
+        expect(readSettings).toHaveBeenCalledOnce();
+        await browserMock.tabs.onRemoved.emit(tabId);
+        flags.resolve({ aggressiveMode });
+        await navigation;
+        expect(writeSession).not.toHaveBeenCalled();
+        expect(session.data).not.toHaveProperty("removedTags-33");
+        expect(session.data).not.toHaveProperty("aggressiveRemoved-33");
+      } finally {
+        flags.resolve({});
+        writeSession.mockRestore();
+        readSettings.mockRestore();
+      }
+    });
+
+    it("cleans up after an in-flight session write when its tab closes", async () => {
+      const writeStarted = Promise.withResolvers<void>();
+      const finishWrite = Promise.withResolvers<void>();
+      const set = session.set;
+      const writeSession = vi.spyOn(session, "set").mockImplementationOnce(async (items) => {
+        writeStarted.resolve();
+        await finishWrite.promise;
+        await set(items);
+      });
+      const tabId = 34;
+      session.data["aggressiveRemoved-34"] = ["stale"];
+      try {
+        const navigation = browserMock.webNavigation.onBeforeNavigate.emit({ tabId, url: "https://www.amazon.de/dp/B001?tag=aff1" });
+        await writeStarted.promise;
+        const close = browserMock.tabs.onRemoved.emit(tabId);
+        await flushPromises();
+        finishWrite.resolve();
+        await Promise.all([navigation, close]);
+        expect(session.data).not.toHaveProperty("removedTags-34");
+        expect(session.data).not.toHaveProperty("aggressiveRemoved-34");
+      } finally {
+        finishWrite.resolve();
+        writeSession.mockRestore();
+      }
+    });
+
     it("dedupes tags repeated across tag and ascsubtag parameters", async () => {
       browserMock.webNavigation.onBeforeNavigate.emit({ tabId: 8, url: "https://www.amazon.de/dp/B001?tag=a&tag=b&ascsubtag=a" });
       await flushPromises();
