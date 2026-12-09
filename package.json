@@ -33,7 +33,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
-    "@types/chrome": "^0.3.9",
+    "@types/chrome": "^0.3.10",
     "@types/node": "^26.6.6",
     "addons-linter": "^10.17.0",
     "commit-and-tag-version": "^13.5.0",
