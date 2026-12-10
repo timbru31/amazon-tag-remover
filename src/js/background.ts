@@ -143,9 +143,72 @@ export async function updateRules(allowedTags: string[], aggressiveMode = false,
   }
 }
 
+// Only user preferences belong in the settings store. Session storage survives
+// background-worker suspension without persisting or syncing navigation data.
+const notificationMemory = new Map<string, string[]>();
+const notificationStorage = browser.storage.session ?? {
+  get(keys: string[]): Promise<Record<string, string[] | undefined>> {
+    return Promise.resolve(Object.fromEntries(keys.map((key) => [key, notificationMemory.get(key)])));
+  },
+  set(items: Record<string, string[]>): Promise<void> {
+    for (const [key, value] of Object.entries(items)) notificationMemory.set(key, value);
+    return Promise.resolve();
+  },
+  remove(keys: string | string[]): Promise<void> {
+    for (const key of typeof keys === "string" ? [keys] : keys) notificationMemory.delete(key);
+    return Promise.resolve();
+  },
+};
+
+interface PendingNotification {
+  write?: Promise<void>;
+}
+
+const pendingNotificationsByTab = new Map<number, Set<PendingNotification>>();
+
+function notificationKeys(tabId: number): readonly [string, string] {
+  return [`removedTags-${tabId}`, `aggressiveRemoved-${tabId}`] as const;
+}
+
+async function clearLegacyNotificationData(): Promise<void> {
+  const { local, sync } = browser.storage;
+  await Promise.all(
+    [local, sync].map(async (area) => {
+      if (!area) return;
+      try {
+        const keys = Object.keys(await area.get(null)).filter((key) => /^(?:removedTags|aggressiveRemoved)--?\d+$/u.test(key));
+        if (keys.length > 0) await area.remove(keys);
+      } catch (error) {
+        console.error("Error clearing legacy notification data:", error);
+      }
+    }),
+  );
+}
+
 browser.webNavigation.onBeforeNavigate.addListener(async (details) => {
+  if (!browser.notifications) return;
+  const { tabId, url } = details;
+  const pendingForTab = pendingNotificationsByTab.get(tabId) ?? new Set<PendingNotification>();
+  const pending: PendingNotification = {};
+  pendingForTab.add(pending);
+  pendingNotificationsByTab.set(tabId, pendingForTab);
   try {
-    const { tabId, url } = details;
+    const [removedTagsKey, aggressiveRemovedKey] = notificationKeys(tabId);
+    const { aggressiveMode, allowedTags, replacementTag, redirectRegion, disableNotifications } = await storage.get([
+      "aggressiveMode",
+      "allowedTags",
+      "replacementTag",
+      "redirectRegion",
+      "disableNotifications",
+    ]);
+    // Closing a tab invalidates any navigation still waiting for preferences.
+    if (pendingNotificationsByTab.get(tabId) !== pendingForTab) return;
+
+    if (disableNotifications) {
+      await notificationStorage.remove([removedTagsKey, aggressiveRemovedKey]);
+      return;
+    }
+
     const parsedUrl = new URL(url);
 
     // getAll() covers repeated params (e.g. ?tag=a&tag=b) and dedupe so a value
@@ -153,12 +216,6 @@ browser.webNavigation.onBeforeNavigate.addListener(async (details) => {
     // rules.json strips every occurrence, so this mirrors what actually happens.
     const removedTags = [...new Set([...parsedUrl.searchParams.getAll("tag"), ...parsedUrl.searchParams.getAll("ascsubtag")])];
 
-    const { aggressiveMode, allowedTags, replacementTag, redirectRegion } = await storage.get([
-      "aggressiveMode",
-      "allowedTags",
-      "replacementTag",
-      "redirectRegion",
-    ]);
     const allowedTagList = (allowedTags as string[] | undefined) ?? [];
     const normalizedReplacementTag = normalizeReplacementTag(replacementTag);
     if (normalizedReplacementTag) {
@@ -169,8 +226,6 @@ browser.webNavigation.onBeforeNavigate.addListener(async (details) => {
     // completely untouched, so no aggressive cleaning happens for it either.
     const hasAllowedTag = removedTags.some((tag) => allowedTagList.includes(tag));
 
-    const removedTagsKey = `removedTags-${tabId}`;
-    const aggressiveRemovedKey = `aggressiveRemoved-${tabId}`;
     // The cart add endpoint keeps its parameters (the static rule only
     // neutralizes the tag), so no aggressive cleaning happens there
     const isCartAdd = parsedUrl.pathname.includes("/gp/aws/cart/add.html");
@@ -189,39 +244,44 @@ browser.webNavigation.onBeforeNavigate.addListener(async (details) => {
         removedItems.push("ref");
       }
       if (removedItems.length > 0) {
-        await storage.set({ [aggressiveRemovedKey]: removedItems });
+        pending.write = notificationStorage.set({ [aggressiveRemovedKey]: removedItems });
+        await pending.write;
       } else {
         // Clear any stale value left over from a previous navigation in this tab
-        await storage.remove(aggressiveRemovedKey);
+        await notificationStorage.remove(aggressiveRemovedKey);
       }
       // The aggressive notification subsumes the regular one, since the tag
       // parameter is one of the removed query parameters
-      await storage.remove(removedTagsKey);
+      await notificationStorage.remove(removedTagsKey);
     } else {
       if (removedTags.length > 0) {
-        await storage.set({ [removedTagsKey]: removedTags });
+        pending.write = notificationStorage.set({ [removedTagsKey]: removedTags });
+        await pending.write;
       } else {
         // Clear any stale value left over from a previous navigation in this tab
-        await storage.remove(removedTagsKey);
+        await notificationStorage.remove(removedTagsKey);
       }
-      await storage.remove(aggressiveRemovedKey);
+      await notificationStorage.remove(aggressiveRemovedKey);
     }
   } catch (error) {
     console.error("Error storing removed tags:", error);
+  } finally {
+    pendingForTab.delete(pending);
+    if (pendingForTab.size === 0 && pendingNotificationsByTab.get(tabId) === pendingForTab) {
+      pendingNotificationsByTab.delete(tabId);
+    }
   }
 }, amazonUrlFilter);
 
 browser.webNavigation.onCompleted.addListener(async (details) => {
   try {
-    const removedTagsKey = `removedTags-${details.tabId}`;
-    const aggressiveRemovedKey = `aggressiveRemoved-${details.tabId}`;
-    const { [removedTagsKey]: removedTags, [aggressiveRemovedKey]: aggressiveRemoved } = (await storage.get([
+    const [removedTagsKey, aggressiveRemovedKey] = notificationKeys(details.tabId);
+    const { [removedTagsKey]: removedTags, [aggressiveRemovedKey]: aggressiveRemoved } = (await notificationStorage.get([
       removedTagsKey,
       aggressiveRemovedKey,
     ])) as Record<string, string[]>;
 
-    // Always clean up so keys never accumulate in sync storage
-    await storage.remove([removedTagsKey, aggressiveRemovedKey]);
+    await notificationStorage.remove([removedTagsKey, aggressiveRemovedKey]);
 
     if (!removedTags?.length && !aggressiveRemoved?.length) {
       return;
@@ -260,7 +320,20 @@ browser.webNavigation.onCompleted.addListener(async (details) => {
   }
 }, amazonUrlFilter);
 
+browser.tabs.onRemoved.addListener(async (tabId) => {
+  const pendingForTab = pendingNotificationsByTab.get(tabId);
+  pendingNotificationsByTab.delete(tabId);
+  try {
+    // Let writes already sent to storage settle before the final removal.
+    if (pendingForTab) await Promise.allSettled([...pendingForTab].map(({ write }) => write));
+    await notificationStorage.remove([...notificationKeys(tabId)]);
+  } catch (error) {
+    console.error("Error clearing tab notification data:", error);
+  }
+});
+
 browser.runtime.onInstalled.addListener(async (details) => {
+  if (details.reason === "update") await clearLegacyNotificationData();
   if (details.reason === "install") {
     // Only fresh installs default to off; existing users keep their stored value (an unset key still means "on")
     await storage.set({
