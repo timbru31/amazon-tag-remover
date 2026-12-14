@@ -35,7 +35,7 @@
     "@playwright/test": "^1.66.0",
     "@types/chrome": "^0.3.10",
     "@types/node": "^26.6.6",
-    "addons-linter": "^10.17.0",
+    "addons-linter": "^10.18.0",
     "commit-and-tag-version": "^13.5.0",
     "husky": "^9.1.7",
     "jsdom": "^31.1.0",

@@ -176,8 +176,8 @@ importers:
         specifier: ^26.6.6
         version: 26.6.6
       addons-linter:
-        specifier: ^10.17.0
-        version: 10.17.0(supports-color@7.2.0)
+        specifier: ^10.18.0
+        version: 10.18.0(supports-color@7.2.0)
       commit-and-tag-version:
         specifier: ^13.5.0
         version: 13.5.0(conventional-commits-filter@6.0.1)(conventional-commits-parser@7.1.4)
@@ -533,8 +533,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@mdn/browser-compat-data@8.1.10':
-    resolution: {integrity: sha512-hz+rLSYXWOcBI8OF+xMzVpA1vxbtYbYSPLPiw/IhKMTiKL7L5+YuyGDPr+QKhnRsgYERxvi4MYc0J74JTakD7A==}
+  '@mdn/browser-compat-data@8.1.11':
+    resolution: {integrity: sha512-EMKM/sZetGWgQbposvwOjUeod+pIP1splOcORycjnOi/jhd3D1YIpdyhohaLgkPELyv9XpqpztRMWEaUvMvpkw==}
 
   '@nodable/entities@3.1.0':
     resolution: {integrity: sha512-LsS/DjHr+uDM647Gru/cA8+J3a3HfhttwCKLyuoyN7yXTFCxKBtSgMQBvrW9yNPa2/zDRUNuGPaH5QUFoa4arQ==}
@@ -1074,16 +1074,16 @@ packages:
     engines: {node: '>=0.4.0'}
     hasBin: true
 
-  addons-linter@10.17.0:
-    resolution: {integrity: sha512-otnoPcZnly0/uiUI8D3bZx7GE/SWtwuoAQU/ypkn3veGjnS+hju9PHa5EG64YxUjF1Oyt0JhGSV+2pmVgVSZqg==}
+  addons-linter@10.18.0:
+    resolution: {integrity: sha512-iU1EGCoCkEAZkEC6IVE3qfLrmT0sUvQX/26073GnzW5vGy9V4mrSYKQb2pBEe6dzcN5xH8lJB21MzVypWH0zOA==}
     engines: {node: '>=20.0.0'}
     hasBin: true
 
   addons-moz-compare@1.4.0:
     resolution: {integrity: sha512-uAM48cRt09id5+A2M11f1iDYebISjrIKyFYHfBI3GzqqC5BoOLFMSAFqHRaRvChL07qYPmcVme6VMoCKo19d6Q==}
 
-  addons-scanner-utils@17.1.0:
-    resolution: {integrity: sha512-c0S0UCXBi/FzkwxII0eDJYG8KnYTq70XGh9LIMxVHJpmwNMRZ914WFDJXzNu1vMiPOObkfG+DATzgQKmumbBTg==}
+  addons-scanner-utils@17.3.0:
+    resolution: {integrity: sha512-2vUfwHGLeYQ+mLaJIbbohyehT5UZR6uUrq6P/HPtvil/OpkeSqA3E8umWm4aKnHGOiAGKU1iyNTgUEpn6dx7WQ==}
     peerDependencies:
       express: 5.3.0
       pino: 10.4.0
@@ -1563,9 +1563,9 @@ packages:
     resolution: {integrity: sha512-wCBiZ77u1tuWde6G/nfOtLaCTYcFDU5yCzARzK10y+rLhzYoL7a7yEemcopcc2Mzow7gZOIjnV2ym1NYmdiJOQ==}
     engines: {node: '>= 4'}
 
-  image-size@2.1.0:
-    resolution: {integrity: sha512-6Dbisa46RsgeAh3TMSFL2i8+uIFG+/LRmz6Q2oscSJJvXo1sOw3EgNO4M8jPl1P+gR1atJLDPrpclX4IHz63sA==}
-    engines: {node: '>=18'}
+  image-size@2.3.0:
+    resolution: {integrity: sha512-OirTT5/ya5cES3zMK1MHMIZMI+ibRSbLLoggn6dKJxdGI257GjXjmTz2+a5DzCSXrItGJuJb9H4pWYVMtUQ5JQ==}
+    engines: {node: '>=22'}
     hasBin: true
 
   import-fresh@3.3.1:
@@ -2596,7 +2596,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@mdn/browser-compat-data@8.1.10': {}
+  '@mdn/browser-compat-data@8.1.11': {}
 
   '@nodable/entities@3.1.0': {}
 
@@ -2880,13 +2880,13 @@ snapshots:
 
   acorn@8.19.0: {}
 
-  addons-linter@10.17.0(supports-color@7.2.0):
+  addons-linter@10.18.0(supports-color@7.2.0):
     dependencies:
       '@fluent/syntax': 0.19.0
       '@fregante/relaxed-json': 2.0.0
-      '@mdn/browser-compat-data': 8.1.10
+      '@mdn/browser-compat-data': 8.1.11
       addons-moz-compare: 1.4.0
-      addons-scanner-utils: 17.1.0(pino@10.4.0)
+      addons-scanner-utils: 17.3.0(pino@10.4.0)
       ajv: 8.20.0
       cheerio: 1.2.0
       columnify: 1.6.0
@@ -2899,7 +2899,7 @@ snapshots:
       espree: 11.2.0
       esprima: 4.0.1
       fast-json-patch: 3.1.2
-      image-size: 2.1.0
+      image-size: 2.3.0
       json-merge-patch: 1.0.2
       pino: 10.4.0
       semver: 7.8.6
@@ -2915,7 +2915,7 @@ snapshots:
 
   addons-moz-compare@1.4.0: {}
 
-  addons-scanner-utils@17.1.0(pino@10.4.0):
+  addons-scanner-utils@17.3.0(pino@10.4.0):
     dependencies:
       common-tags: 1.8.2
       first-chunk-stream: 3.0.0
@@ -3443,7 +3443,7 @@ snapshots:
 
   ignore@7.0.14: {}
 
-  image-size@2.1.0: {}
+  image-size@2.3.0: {}
 
   import-fresh@3.3.1:
     dependencies:
