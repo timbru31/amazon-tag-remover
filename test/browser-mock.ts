@@ -1,7 +1,7 @@
 import { vi } from "vitest";
 
 export interface StorageMock {
-  get: (keys?: string | string[]) => Promise<Record<string, unknown>>;
+  get: (keys?: string | string[] | null) => Promise<Record<string, unknown>>;
   set: (items: Record<string, unknown>) => Promise<void>;
   remove: (keys: string | string[]) => Promise<void>;
   data: Record<string, unknown>;
@@ -11,9 +11,9 @@ export function createStorageMock(initial: Record<string, unknown> = {}): Storag
   const data: Record<string, unknown> = { ...initial };
   return {
     data,
-    get(keys?: string | string[]) {
+    get(keys?: string | string[] | null) {
       let result: Record<string, unknown>;
-      if (keys === undefined) result = { ...data };
+      if (keys == null) result = { ...data };
       else if (typeof keys === "string") result = { [keys]: data[keys] };
       else result = Object.fromEntries(keys.map((key) => [key, data[key]]));
       return Promise.resolve(result);
@@ -35,7 +35,7 @@ export interface ListenerMock {
   addListener: (listener: Listener) => void;
   removeListener: (listener: Listener) => void;
   listeners: Listener[];
-  emit: (...args: never[]) => void;
+  emit: (...args: never[]) => Promise<void>;
 }
 
 export function createListenerMock(): ListenerMock {
@@ -47,20 +47,22 @@ export function createListenerMock(): ListenerMock {
       const index = listeners.indexOf(listener);
       if (index !== -1) listeners.splice(index, 1);
     },
-    emit: (...args) => {
-      for (const listener of listeners) listener(...args);
+    emit: async (...args) => {
+      await Promise.all(listeners.map((listener) => listener(...args)));
     },
   };
 }
 
 export interface BrowserMockOptions {
   syncStorage?: boolean;
+  sessionStorage?: boolean;
   notifications?: boolean;
   initial?: Record<string, unknown>;
 }
 
 export interface BrowserMock {
-  storage: { sync?: StorageMock; local: StorageMock; onChanged: ListenerMock };
+  storage: { sync?: StorageMock; local: StorageMock; session?: StorageMock; onChanged: ListenerMock };
+  tabs: { onRemoved: ListenerMock };
   declarativeNetRequest: {
     getDynamicRules: ReturnType<typeof vi.fn>;
     updateDynamicRules: ReturnType<typeof vi.fn>;
@@ -88,7 +90,13 @@ export function createBrowserMock(options: BrowserMockOptions = {}): BrowserMock
   const sync = options.syncStorage === false ? undefined : createStorageMock(initial);
   const onChanged = createListenerMock();
   const browserMock: BrowserMock = {
-    storage: sync === undefined ? { local, onChanged } : { local, sync, onChanged },
+    storage: {
+      local,
+      ...(sync === undefined ? {} : { sync }),
+      ...(options.sessionStorage === false ? {} : { session: createStorageMock() }),
+      onChanged,
+    },
+    tabs: { onRemoved: createListenerMock() },
     declarativeNetRequest: {
       getDynamicRules: vi.fn(async () => []),
       updateDynamicRules: vi.fn(async () => undefined),
