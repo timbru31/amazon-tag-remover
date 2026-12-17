@@ -38,7 +38,7 @@
     "addons-linter": "^10.18.0",
     "commit-and-tag-version": "^13.6.0",
     "husky": "^9.1.7",
-    "jsdom": "^31.2.0",
+    "jsdom": "^31.3.0",
     "lint-staged": "^17.7.0",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
