@@ -32,7 +32,7 @@
     "postrelease": "pnpm run build"
   },
   "devDependencies": {
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "@types/chrome": "^0.3.10",
     "@types/node": "^26.6.6",
     "addons-linter": "^10.18.0",
