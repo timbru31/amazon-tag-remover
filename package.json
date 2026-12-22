@@ -36,7 +36,7 @@
     "@types/chrome": "^0.3.10",
     "@types/node": "^26.6.6",
     "addons-linter": "^10.18.0",
-    "commit-and-tag-version": "^13.6.0",
+    "commit-and-tag-version": "^13.6.1",
     "husky": "^9.1.7",
     "jsdom": "^31.3.0",
     "lint-staged": "^17.7.0",
